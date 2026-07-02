@@ -1,0 +1,18 @@
+# 敏感信息
+bili_cookies*.json
+bili_cookies*.txt
+bili_qrcode.png
+
+# 调试
+debug.log
+
+# 本地依赖
+deps/
+
+# WorkBuddy 项目数据
+.workbuddy/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
