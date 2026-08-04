@@ -38,11 +38,13 @@ python bili_login.py
 ## 📖 命令行参数
 
 ```bash
-python bili_login.py                  # 常规登录
-python bili_login.py --no-image       # 纯终端模式（无桌面服务器）
-python bili_login.py --force          # 强制重新扫码（忽略已有 Cookie）
-python bili_login.py --timeout 600    # 扫码等待超时秒数（默认 360）
-python bili_login.py --quiet          # 安静模式
+python bili_login.py                      # 常规登录
+python bili_login.py --no-image           # 纯终端模式（无桌面服务器）
+python bili_login.py --force              # 强制重新扫码（忽略已有 Cookie）
+python bili_login.py --timeout 600        # 扫码等待超时秒数（默认 360）
+python bili_login.py --proxy http://127.0.0.1:7890   # 走代理网络
+python bili_login.py --no-update-check    # 跳过 GitHub 版本更新检查
+python bili_login.py --quiet              # 安静模式
 ```
 
 ## 📁 输出文件
@@ -84,6 +86,37 @@ python bili_login.py --quiet          # 安静模式
   ```bash
   sudo apt-get install libnss3 libatk-bridge2.0-0 libxcomposite1
   ```
+
+## 📦 打包独立可执行文件
+
+不想装 Python？一条命令打包（PyInstaller，跨平台）：
+
+```bash
+python build.py
+```
+
+- Windows → `dist/bilibili-login.exe`
+- Linux → `dist/bilibili-login`
+- macOS → `dist/bilibili-login`
+
+> 可执行文件自带 Python 与全部依赖；Chromium 内核不打包（约 180MB），首次运行自动下载。
+
+## ⏰ 定时自动刷新 Cookie
+
+快速模式（SESSDATA 有效时）无需扫码，且会顺带刷新 `bili_ticket` 反爬票据。建议每 25 天自动跑一次：
+
+- **Windows**: 任务计划程序（schtasks）
+- **Linux**: crontab
+- **macOS**: launchd
+
+详细配置见 [docs/scheduler.md](docs/scheduler.md)
+
+## 🧪 示例与文档
+
+- `examples/use_cookies.py` — Python requests 使用 Cookie 示例（验证登录态 / 查用户 / 查直播间）
+- `examples/curl_example.sh` — curl / yt-dlp 使用 Netscape Cookie 示例
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 贡献指南
+- [README_EN.md](README_EN.md) — English version
 
 ## ⚖️ 免责声明
 
