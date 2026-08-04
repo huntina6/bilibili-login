@@ -11,6 +11,8 @@ B站扫码登录 - 自包含版 v2
 - 登录成功后调用 nav 接口验证并显示账号信息
 - 二维码明文 URL 直接打印，方便手机浏览器打开
 - 自动维护 .gitignore (忽略 cookie/二维码/deps)
+- 启动时检查 GitHub 最新版本 (更新自检，失败静默)
+- 代理支持 (--proxy)
 - 跨平台: Windows / Linux / macOS (含无桌面服务器)
 
 用法:
@@ -18,8 +20,10 @@ B站扫码登录 - 自包含版 v2
   python bili_login.py --no-image       # 纯终端模式 (无桌面服务器)
   python bili_login.py --force          # 强制重新扫码 (忽略已有 Cookie)
   python bili_login.py --timeout 600    # 扫码等待超时 600 秒
+  python bili_login.py --proxy http://127.0.0.1:7890  # 走代理
   python bili_login.py --quiet          # 安静模式 (精简输出)
 """
+__version__ = "1.0.0"
 import sys
 import os
 import subprocess
@@ -165,8 +169,32 @@ def parse_args():
                    help="忽略已有 Cookie，强制重新扫码")
     p.add_argument("--timeout", type=int, default=360,
                    help="单次扫码等待超时秒数 (默认 360)")
+    p.add_argument("--proxy", type=str, default=None,
+                   help="HTTP 代理地址，如 http://127.0.0.1:7890")
+    p.add_argument("--no-update-check", action="store_true",
+                   help="跳过 GitHub 版本更新检查")
     p.add_argument("--quiet", action="store_true", help="安静模式")
     return p.parse_args()
+
+
+def check_update(args, quiet=False):
+    """检查 GitHub 最新版本 (失败静默，不阻塞)"""
+    if args.no_update_check or args.quiet or quiet:
+        return
+    try:
+        import requests as _r
+        r = _r.get(
+            "https://api.github.com/repos/huntina6/bilibili-login/releases/latest",
+            headers={"User-Agent": UA},
+            timeout=5,
+        )
+        if r.status_code == 200:
+            tag = r.json().get("tag_name", "")
+            if tag and tag.lstrip("v") != __version__:
+                print(f"[UP] 发现新版本 {tag} (当前 {__version__})，"
+                      f"更新: https://github.com/huntina6/bilibili-login/releases")
+    except Exception:
+        pass  # 静默失败
 
 
 def retry_request(fn, retries=3, base_delay=2, what="请求"):
@@ -204,14 +232,17 @@ def kv_to_cookie_string(kv):
     return "; ".join(f"{k}={v}" for k, v in kv.items() if v)
 
 
-def verify_cookie_with_nav(cookie_str):
+def verify_cookie_with_nav(cookie_str, proxy=None):
     """用 nav 接口验证 cookie，返回 (uname, mid) 或 None"""
     import requests
+    kwargs = {"timeout": 15}
+    if proxy:
+        kwargs["proxies"] = {"http": proxy, "https": proxy}
     r = requests.get(
         "https://api.bilibili.com/x/web-interface/nav",
         headers={"User-Agent": UA, "Cookie": cookie_str,
                  "Referer": "https://www.bilibili.com/"},
-        timeout=15,
+        **kwargs,
     )
     data = r.json()
     if data.get("code") == 0 and data.get("data", {}).get("isLogin"):
@@ -296,12 +327,18 @@ def main():
     # 维护 .gitignore
     ensure_gitignore()
 
+    # 更新自检
+    check_update(args)
+
     def get_qrcode_key():
-        """调用 B站 Web 端二维码生成 API (带重试)"""
+        """调用 B站 Web 端二维码生成 API (带重试 + 代理)"""
         def _do():
+            kwargs = {"timeout": 15}
+            if args.proxy:
+                kwargs["proxies"] = {"http": args.proxy, "https": args.proxy}
             r = requests.get(
                 "https://passport.bilibili.com/x/passport-login/web/qrcode/generate",
-                headers={"User-Agent": UA, "Referer": BILIBILI_URL}, timeout=15)
+                headers={"User-Agent": UA, "Referer": BILIBILI_URL}, **kwargs)
             data = r.json()
             if data.get("code") != 0:
                 raise RuntimeError(f"API 返回错误: {data}")
@@ -515,6 +552,9 @@ def main():
 
             show_qrcode(scan_url)
 
+            launch_kwargs = {"headless": True}
+            if args.proxy:
+                launch_kwargs["proxy"] = {"server": args.proxy}
             context = await browser.new_context(
                 viewport={"width": 1280, "height": 800},
                 user_agent=UA,
@@ -603,7 +643,7 @@ def main():
         cookie_str = kv_to_cookie_string(kv)
         if cookie_str:
             try:
-                result = verify_cookie_with_nav(cookie_str)
+                result = verify_cookie_with_nav(cookie_str, args.proxy)
                 if result:
                     uname, mid = result
                     print(f"\n[OK] 登录态验证通过: {uname} (UID: {mid})")
@@ -636,7 +676,7 @@ def main():
                 # 用 nav 验证一次
                 try:
                     cookie_str = kv_to_cookie_string(kv)
-                    result = verify_cookie_with_nav(cookie_str)
+                    result = verify_cookie_with_nav(cookie_str, args.proxy)
                     if result:
                         use_quick = True
                         print(f"[OK] 已有有效登录态: {result[0]} (UID: {result[1]})")
@@ -650,7 +690,10 @@ def main():
         """异步入口：快速模式或完整扫码"""
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=True)
+            launch_kwargs = {"headless": True}
+            if args.proxy:
+                launch_kwargs["proxy"] = {"server": args.proxy}
+            browser = await p.chromium.launch(**launch_kwargs)
             if use_quick:
                 # 载入已有 cookie 并刷新收集
                 full_info_old, kv_old = load_saved_cookies()
